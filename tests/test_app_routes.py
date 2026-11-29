@@ -45,6 +45,11 @@ if "face_swap_utils" not in sys.modules:
     sys.modules["face_swap_utils"] = utils_stub
 
 import face_swap_app.app as app_module  # noqa: E402
+# Imported after the stub-drop above: test_app_helpers.py may have
+# installed a werkzeug stub in sys.modules, and importing this at the
+# top of the file would resolve against the stub instead of the real
+# package.
+import werkzeug.datastructures  # noqa: E402
 
 # The root shim (imported by the helpers tests against the stub Flask)
 # still points at the stub-bound app object; rebind it to the real app
@@ -116,6 +121,17 @@ def test_missing_page_renders_error_page(client):
     assert b"404" in response.data
     assert b"Page not found" in response.data
     assert b"Back to the face swap form" in response.data
+
+
+def test_post_missing_first_file_flashes(client):
+    response = client.post(
+        "/",
+        data={"image2": (io.BytesIO(_jpeg(100)), "two.jpg")},
+        follow_redirects=True,
+    )
+
+    assert response.status_code == 200
+    assert b"Please choose the first image." in response.data
 
 
 def test_post_missing_second_file_flashes(client):
@@ -205,6 +221,37 @@ def test_post_two_legal_images_combined_over_old_cap_succeeds(
 
     assert response.status_code == 200
     assert b"<h2>Result</h2>" in response.data
+
+
+def test_post_save_failure_flashes_and_removes_partial_upload(
+    client, monkeypatch
+):
+    # A failed save (disk full, unwritable folder) must report cleanly
+    # instead of a bare 500 — and the first file, already saved, must
+    # not be left behind as a partial upload.
+    original_save = werkzeug.datastructures.FileStorage.save
+    calls = {"n": 0}
+
+    def flaky_save(self, dst, *args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise OSError("disk full")
+        return original_save(self, dst, *args, **kwargs)
+
+    monkeypatch.setattr(
+        werkzeug.datastructures.FileStorage, "save", flaky_save
+    )
+
+    response = client.post(
+        "/",
+        data=_files(("one.jpg", _jpeg(100, seed=b"A")), ("two.jpg", _jpeg(100, seed=b"B"))),
+        follow_redirects=True,
+    )
+
+    assert response.status_code == 200
+    assert b"Could not save the uploaded images" in response.data
+    assert os.listdir(app.config["UPLOAD_FOLDER"]) == []
+    assert os.listdir(app.config["RESULT_FOLDER"]) == []
 
 
 def test_post_failed_swap_flashes_error_and_leaves_no_orphans(

@@ -8,6 +8,7 @@ for real. Runnable with pytest or directly:
 """
 
 import math
+import os
 import sys
 import types
 from pathlib import Path
@@ -288,6 +289,48 @@ def test_swap_rejects_degenerate_landmarks(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match="Could not triangulate"):
         utils.face_swap(str(first), str(second), str(tmp_path / "out.jpg"))
+
+
+def test_load_models_reports_missing_landmark_file(monkeypatch):
+    # The landmark model is not shipped with the repo: on a fresh
+    # clone _load_models must say so plainly (with the download link)
+    # instead of crashing later inside the detector.
+    monkeypatch.setattr(utils, "_detector", None)
+    monkeypatch.setattr(utils, "_predictor", None)
+    monkeypatch.setattr(os.path, "exists", lambda path: False)
+
+    with pytest.raises(FileNotFoundError, match="shape_predictor_68_face_landmarks.dat"):
+        utils._load_models()
+
+
+def test_swap_reports_a_failed_blend(tmp_path, monkeypatch):
+    # seamlessClone can fail on a degenerate face hull: the swap must
+    # report the blend failure instead of crashing or returning a
+    # half-built image.
+    first = tmp_path / "first.jpg"
+    second = tmp_path / "second.jpg"
+    _write_solid_image(first, (0, 0, 255))
+    _write_solid_image(second, (255, 0, 0))
+    _fake_models(monkeypatch)
+
+    def _failing_clone(*args, **kwargs):
+        raise cv2.error("blend failed")
+
+    monkeypatch.setattr(cv2, "seamlessClone", _failing_clone)
+
+    with pytest.raises(RuntimeError, match="Could not blend"):
+        utils.face_swap(str(first), str(second), str(tmp_path / "out.jpg"))
+
+
+def test_warp_face_skips_out_of_bounds_triangles():
+    # Landmarks outside the photo (a face half out of frame) must not
+    # abort the warp: a triangle outside either image is skipped and
+    # the canvas stays black there instead of raising on the crop.
+    img = np.zeros((200, 200, 3), np.uint8)
+    outside = [(500, 500), (510, 500), (500, 510)]
+    inside = [(50, 50), (60, 50), (50, 60)]
+    assert not utils._warp_face_onto(img, outside, img, inside, [[0, 1, 2]]).any()
+    assert not utils._warp_face_onto(img, inside, img, outside, [[0, 1, 2]]).any()
 
 
 def test_swap_reports_an_unwritable_output(tmp_path, monkeypatch):

@@ -161,16 +161,60 @@ class _UnreadableUpload(io.BytesIO):
         raise OSError("disk error")
 
 
+class _UnseekableUpload(io.BytesIO):
+    def seek(self, *args, **kwargs):
+        raise OSError("seek failed")
+
+
 def test_same_upload_returns_false_when_a_stream_cannot_be_read():
     # A read failure must never block a legitimate upload.
     assert app.same_upload(_UnreadableUpload(b"aaa"), io.BytesIO(b"aaa")) is False
     assert app.same_upload(io.BytesIO(b"aaa"), _UnreadableUpload(b"aaa")) is False
 
 
+def test_same_upload_stands_when_rewind_fails():
+    # The comparison already happened by the time the streams are
+    # rewound: a stream that cannot seek must not void the result or
+    # block the upload.
+    assert app.same_upload(_UnseekableUpload(b"aaa"), io.BytesIO(b"aaa")) is True
+    assert app.same_upload(io.BytesIO(b"aaa"), _UnseekableUpload(b"aaa")) is True
+
+
 def test_prune_stale_files_missing_folder_removes_nothing(tmp_path):
     # A folder that does not exist (fresh clone, never uploaded) must
     # not raise inside the per-request prune.
     assert app._prune_stale_files(str(tmp_path / "no-such-folder"), 100) == 0
+
+
+def test_prune_stale_files_keeps_file_when_remove_fails(tmp_path, monkeypatch):
+    # A file the prune cannot delete (permissions, locked file) must
+    # not abort the prune: it is skipped and the run reports nothing
+    # removed.
+    stale = tmp_path / "stale.jpg"
+    stale.write_bytes(b"x")
+    old_time = time.time() - 1000
+    os.utime(stale, (old_time, old_time))
+
+    def _failing_remove(path):
+        raise OSError("permission denied")
+
+    monkeypatch.setattr(os, "remove", _failing_remove)
+
+    assert app._prune_stale_files(str(tmp_path), 100) == 0
+    assert stale.exists()
+
+
+def test_file_exceeds_limit_returns_false_when_stream_cannot_seek():
+    # A stream that cannot be measured must never block a legitimate
+    # upload: the check reports "not over the limit".
+    assert app._file_exceeds_limit(_UnseekableUpload(b"x" * 10), 5) is False
+
+
+def test_is_valid_image_stream_returns_false_when_stream_cannot_seek():
+    # Same fail-open rule for the magic-byte check: a stream whose
+    # header cannot be read is not a valid image, so the upload is
+    # rejected with "not a valid image" instead of crashing.
+    assert app._is_valid_image_stream(_UnseekableUpload(b"x" * 10)) is False
 
 
 def test_app_copies_stay_in_sync():
