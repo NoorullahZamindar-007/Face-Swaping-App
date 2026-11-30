@@ -21,11 +21,14 @@ Face-Swaping-App/
 │   ├── face_swap_utils.py    # Face detection, landmark triangulation,
 │   │                         # triangle warp and seamless-clone swap
 │   ├── requirements.txt      # Python dependencies
+│   ├── static/               # uploads/ and result/ folders, created at
+│   │                         # runtime (user photos are never committed)
 │   ├── templates/
 │   │   ├── index.html        # Upload form and result page
 │   │   └── error.html        # Branded 404/405/500 error page (oversized
 │   │                         # uploads flash a message instead)
 │   └── Face_Swap.ipynb       # Jupyter Notebook demonstrating the technique
+├── tests/                    # pytest suite (see Running tests)
 └── README.md
 ```
 
@@ -67,9 +70,16 @@ Face-Swaping-App/
 ## Running tests
 
 ```bash
-pip install pytest
+pip install pytest flask opencv-python-headless numpy
 python -m pytest tests/
 ```
+
+Installing only pytest is not enough: the route tests import the real
+Flask app and the swap tests import OpenCV, so a fresh environment
+with just pytest fails at collection with `ModuleNotFoundError: No
+module named 'flask'` / `'cv2'` (verified 2026-11-30). `dlib` is
+stubbed out by the tests, so it is not needed for the suite — only to
+run the app itself (see Setup above).
 
 Or run a single file directly:
 
