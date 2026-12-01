@@ -1,5 +1,10 @@
 # Runtime dependencies for the Flask face-swap app (face_swap_app/app.py)
 flask>=3.0
-opencv-python>=4.8
+# Headless OpenCV on purpose: the app and the notebook never open a GUI
+# window (no imshow/waitKey anywhere), and the full opencv-python build
+# needs system libGL, which headless servers and slim containers do not
+# have — `import cv2` failed there with libGL.so.1 missing. Headless
+# ships the same cv2 API used here (imread, resize, seamlessClone, ...).
+opencv-python-headless>=4.8
 numpy>=1.24
 dlib>=19.24

@@ -40,6 +40,10 @@ Face-Swaping-App/
    pip install -r face_swap_app/requirements.txt
    ```
 
+   This installs the headless OpenCV build (`opencv-python-headless`):
+   the app never opens a GUI window, and the full build needs system
+   `libGL`, which headless servers and slim containers do not have.
+
 2. Download the landmark model (not shipped with the repo, ~100 MB):
 
    http://dlib.net/files/shape_predictor_68_face_landmarks.dat.bz2
