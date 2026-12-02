@@ -347,5 +347,100 @@ def test_swap_reports_an_unwritable_output(tmp_path, monkeypatch):
         utils.face_swap(str(first), str(second), str(tmp_path / "out.jpg"))
 
 
+def test_load_models_loads_and_caches_predictor(tmp_path, monkeypatch):
+    # The success path of _load_models was untested: with the landmark
+    # file present (cwd-relative, the backward-compatible lookup) the
+    # detector/predictor must load once and be reused on the next call
+    # instead of re-reading the large model file per swap.
+    dlib_stub = sys.modules["dlib"]
+    detector = object()
+    predictor = object()
+    calls = {"detector": 0, "predictor": 0}
+
+    def _detector():
+        calls["detector"] += 1
+        return detector
+
+    def _predictor(path):
+        calls["predictor"] += 1
+        assert path == str(tmp_path / utils.MODEL_FILENAME)
+        return predictor
+
+    monkeypatch.setattr(
+        dlib_stub, "get_frontal_face_detector", _detector, raising=False
+    )
+    monkeypatch.setattr(dlib_stub, "shape_predictor", _predictor, raising=False)
+    monkeypatch.setattr(utils, "_detector", None)
+    monkeypatch.setattr(utils, "_predictor", None)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / utils.MODEL_FILENAME).write_bytes(b"fake model")
+
+    assert utils._load_models() == (detector, predictor)
+    assert utils._load_models() == (detector, predictor)
+    assert calls == {"detector": 1, "predictor": 1}
+
+
+def test_triangle_indices_return_empty_when_subdiv_fails(monkeypatch):
+    # Subdiv2D can raise cv2.error on a degenerate point set: the
+    # triangulation must report "no triangles" instead of aborting
+    # the swap.
+    def _failing_subdiv(rect):
+        raise cv2.error("subdiv failed")
+
+    monkeypatch.setattr(cv2, "Subdiv2D", _failing_subdiv)
+
+    assert utils._triangle_indices(_face_points()) == []
+
+
+def test_triangle_indices_drop_triangles_with_unknown_vertices(monkeypatch):
+    # getTriangleList can return a vertex that is not one of the
+    # landmarks (a triangle clipped by the subdivision border): that
+    # triangle must be dropped, not matched to a wrong landmark or
+    # crash the index lookup.
+    points = _face_points()
+    valid = [
+        points[0][0], points[0][1],
+        points[1][0], points[1][1],
+        points[2][0], points[2][1],
+    ]
+    stray = [
+        9999, 9999,
+        points[0][0], points[0][1],
+        points[1][0], points[1][1],
+    ]
+
+    class _FakeSubdiv:
+        def __init__(self, rect):
+            pass
+
+        def insert(self, pts):
+            pass
+
+        def getTriangleList(self):
+            return np.array([valid, stray], dtype=np.float32)
+
+    monkeypatch.setattr(cv2, "Subdiv2D", _FakeSubdiv)
+
+    assert utils._triangle_indices(points) == [[0, 1, 2]]
+
+
+def test_warp_face_skips_triangles_when_affine_transform_fails(monkeypatch):
+    # A degenerate source/destination triangle makes
+    # getAffineTransform raise cv2.error: that triangle must be
+    # skipped and the rest of the warp must continue, not abort.
+    def _failing_affine(src, dst):
+        raise cv2.error("affine failed")
+
+    monkeypatch.setattr(cv2, "getAffineTransform", _failing_affine)
+
+    img = np.zeros((200, 200, 3), np.uint8)
+    points = _face_points()
+    triangles = utils._triangle_indices(points)
+    assert triangles  # sanity: there is something to warp
+
+    result = utils._warp_face_onto(img, points, img, points, triangles)
+    assert not result.any()
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
