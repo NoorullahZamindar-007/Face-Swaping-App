@@ -13,6 +13,8 @@ upload/validation code under test.
 
 import io
 import os
+import shutil
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -345,3 +347,147 @@ def test_post_over_request_limit_shows_413_message(client, monkeypatch):
 
     assert response.status_code == 200
     assert b"Image too large - please keep each upload under 1 MB." in response.data
+
+
+@pytest.mark.parametrize("bad_value", ["0", "-3", "abc"])
+def test_max_upload_mb_falls_back_to_16_when_misconfigured(tmp_path, bad_value):
+    # MAX_UPLOAD_MB of 0, a negative number or a non-number is invalid
+    # config, not "reject every upload": the module-level fallback must
+    # restore the 16 MB default. Exercised in a subprocess because the
+    # fallback only runs at import time; UPLOAD_RETENTION_SECONDS=-1
+    # keeps the import-time prune from touching the repo's real
+    # folders, and a stub dlib stands in for the uninstalled package.
+    repo_root = Path(__file__).resolve().parents[1]
+    stub_dir = tmp_path / "stubs"
+    stub_dir.mkdir()
+    (stub_dir / "dlib.py").write_text("")
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join([str(repo_root), str(stub_dir)])
+    env["MAX_UPLOAD_MB"] = bad_value
+    env["UPLOAD_RETENTION_SECONDS"] = "-1"
+    code = (
+        "import face_swap_app.app as m; "
+        "print(m._max_upload_mb); print(m.app.config['MAX_CONTENT_LENGTH'])"
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        env=env,
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["16", str(2 * 16 * 1024 * 1024 + 65536)]
+
+
+def test_template_folder_falls_back_to_nested_copy(tmp_path):
+    # The app points Flask at the templates next to app.py, falling
+    # back to a nested face_swap_app/templates copy when they are
+    # missing. Copy the package without its templates and check the
+    # fallback folder is the one Flask gets.
+    layout = tmp_path / "layout"
+    pkg = layout / "face_swap_app"
+    (pkg / "face_swap_app" / "templates").mkdir(parents=True)
+    shutil.copy(
+        Path(__file__).resolve().parents[1] / "face_swap_app" / "app.py",
+        pkg / "app.py",
+    )
+    (layout / "face_swap_utils.py").write_text(
+        "def face_swap(*args, **kwargs):\n    return None\n"
+    )
+    assert not (pkg / "templates").exists()
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(layout)
+    env["UPLOAD_RETENTION_SECONDS"] = "-1"
+    code = "import face_swap_app.app as m; print(m.app.template_folder)"
+
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        env=env,
+        cwd=str(layout),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == str(pkg / "face_swap_app" / "templates")
+
+
+def test_post_invalid_filename_after_sanitising_flashes(client, monkeypatch):
+    # unique_filename() always prefixes a random id, so the empty-name
+    # check must run on the sanitised base name first: a filename
+    # werkzeug strips to nothing must flash "Invalid file name"
+    # instead of saving a file called "<id>_".
+    def _stripping_secure_filename(name):
+        return "" if name == "first.jpg" else name
+
+    monkeypatch.setattr(app_module, "secure_filename", _stripping_secure_filename)
+
+    response = client.post(
+        "/",
+        data=_files(
+            ("first.jpg", _jpeg(100, seed=b"A")),
+            ("second.jpg", _jpeg(100, seed=b"B")),
+        ),
+        follow_redirects=True,
+    )
+
+    assert response.status_code == 200
+    assert b"Invalid file name" in response.data
+    assert os.listdir(app.config["UPLOAD_FOLDER"]) == []
+
+
+def test_post_successful_swap_survives_cleanup_failure(
+    client, monkeypatch, stub_swap
+):
+    # After a successful swap the route deletes the two source photos;
+    # if a delete fails (a file vanished between save and cleanup) the
+    # OSError must be swallowed and the result page still rendered,
+    # not a 500 after the swap already succeeded.
+    def _failing_remove(path, *args, **kwargs):
+        raise OSError("gone")
+
+    monkeypatch.setattr(os, "remove", _failing_remove)
+
+    response = client.post(
+        "/",
+        data=_files(
+            ("one.jpg", _jpeg(100, seed=b"A")),
+            ("two.jpg", _jpeg(100, seed=b"B")),
+        ),
+    )
+
+    assert response.status_code == 200
+    assert b"<h2>Result</h2>" in response.data
+
+
+def test_main_block_starts_server_with_validated_env(monkeypatch):
+    # The `if __name__ == "__main__"` block was the only untested code
+    # left in face_swap_app/app.py: an out-of-range PORT must fall back
+    # to 5000 and FLASK_DEBUG must reach app.run, so a typo in the
+    # deploy config cannot crash startup or leak the debugger.
+    import flask
+    import runpy
+
+    captured = {}
+
+    def fake_run(self, *args, **kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr(flask.Flask, "run", fake_run)
+    monkeypatch.setenv("PORT", "70000")
+    monkeypatch.setenv("FLASK_HOST", "0.0.0.0")
+    monkeypatch.setenv("FLASK_DEBUG", "1")
+
+    runpy.run_path(
+        str(
+            Path(__file__).resolve().parents[1] / "face_swap_app" / "app.py"
+        ),
+        run_name="__main__",
+    )
+
+    assert captured == {"host": "0.0.0.0", "port": 5000, "debug": True}
