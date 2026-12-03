@@ -491,3 +491,23 @@ def test_main_block_starts_server_with_validated_env(monkeypatch):
     )
 
     assert captured == {"host": "0.0.0.0", "port": 5000, "debug": True}
+
+
+def test_direct_helper_run_reports_skipped_fixture_tests():
+    # Running tests/test_app_helpers.py directly used to print "all
+    # face-swap helper tests pass" while silently skipping the
+    # fixture-based tests — a false green signal for the tests that
+    # never ran. The direct runner must report how many it skipped
+    # (6 fixture-based tests at the time of writing).
+    repo_root = Path(__file__).resolve().parents[1]
+
+    result = subprocess.run(
+        [sys.executable, str(repo_root / "tests" / "test_app_helpers.py")],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "6 skipped" in result.stdout

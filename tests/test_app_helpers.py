@@ -254,6 +254,12 @@ def test_template_folder_points_at_real_templates():
 
 
 if __name__ == "__main__":
+    # Fixture-based tests cannot run without pytest, so they are
+    # skipped here — but the old message claimed "all ... tests pass"
+    # while saying nothing about the skip, a false green signal for
+    # the six tests that never ran. Report the counts so a direct
+    # run is honest about what it covered.
+    _run, _skipped = [], []
     for _name, _func in sorted(globals().items()):
         if _name.startswith("test_") and callable(_func):
             import inspect
@@ -261,6 +267,12 @@ if __name__ == "__main__":
             if "tmp_path" in inspect.signature(_func).parameters or "monkeypatch" in inspect.signature(
                 _func
             ).parameters:
+                _skipped.append(_name)
                 continue  # fixture-based tests run under pytest only
             _func()
-    print("all face-swap helper tests pass")
+            _run.append(_name)
+    print(
+        f"all face-swap helper tests pass "
+        f"({len(_run)} run, {len(_skipped)} skipped — "
+        f"run under pytest for the full suite)"
+    )
