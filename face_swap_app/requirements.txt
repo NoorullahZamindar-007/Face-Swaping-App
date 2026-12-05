@@ -13,4 +13,9 @@ flask>=3.1.3
 # ships the same cv2 API used here (imread, resize, seamlessClone, ...).
 opencv-python-headless>=4.8
 numpy>=1.24
-dlib>=19.24
+# dlib is pinned to the 19.24 line: 20.0.1 is a new major release, shipped
+# source-only like every dlib release (no wheels on PyPI), and untested
+# with this app's get_frontal_face_detector/shape_predictor calls — a
+# fresh install currently resolves to it. Keep the bound until 20.x is
+# verified; 19.24.x patch releases still flow in.
+dlib>=19.24,<20
