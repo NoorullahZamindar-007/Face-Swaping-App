@@ -157,6 +157,23 @@ def test_swap_puts_first_faces_pixels_onto_second_photo(tmp_path, monkeypatch):
     assert blue > 200 and red < 20, (blue, green, red)
 
 
+def test_swap_recreates_a_deleted_result_folder(tmp_path, monkeypatch):
+    # The result folder is only created at import, so if it is deleted
+    # while the server runs, imwrite used to return False and the swap
+    # failed with "Could not write the swapped image" for a trivially
+    # recoverable state. The output folder must be recreated on write.
+    first = tmp_path / "first.png"
+    second = tmp_path / "second.png"
+    output = tmp_path / "gone" / "nested" / "swapped.png"
+    _write_textured_face_image(first)
+    _write_solid_image(second, (255, 0, 0))
+    _fake_models(monkeypatch)
+
+    utils.face_swap(str(first), str(second), str(output))
+
+    assert cv2.imread(str(output)) is not None
+
+
 class _FakeRect:
     """Stand-in for a dlib rectangle, carrying only its area."""
 

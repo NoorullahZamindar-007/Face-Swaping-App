@@ -228,6 +228,12 @@ def face_swap(image1_path, image2_path, output_path):
     # rewrote the file once per face (and left a half-masked image on
     # disk if a later face failed), while the final file was always
     # the cumulative mask computed here.
+    # The upload/result folders are only created at import, so if
+    # static/result/ is deleted while the server runs, imwrite returns
+    # False and the user gets a failure flash for a trivially
+    # recoverable state. Recreate the output folder here instead.
+    parent = os.path.dirname(os.path.abspath(output_path))
+    os.makedirs(parent, exist_ok=True)
     # imwrite returns False (it does not raise) when the disk is full
     # or the path is unwritable, so verify it before claiming success.
     if not cv2.imwrite(output_path, swapped):
