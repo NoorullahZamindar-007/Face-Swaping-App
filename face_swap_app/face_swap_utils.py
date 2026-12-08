@@ -208,6 +208,13 @@ def face_swap(image1_path, image2_path, output_path):
     if not triangles:
         raise ValueError("Could not triangulate the detected face.")
     new_face = _warp_face_onto(img1, points1, img2, points2, triangles)
+    # Every triangle can be skipped (all out-of-bounds or all degenerate
+    # affines): the warp then returns an all-black canvas and the user
+    # got a photo with a blacked-out face served as a successful swap.
+    # A genuinely all-black face region cannot occur in a real photo
+    # (JPEG noise alone prevents it), so fail loudly instead.
+    if not new_face.any():
+        raise ValueError("Could not warp the detected face onto the second image.")
 
     # Blend the warped face into the second photo: cut the second
     # face out, add the warped one in, then seamless-clone so the

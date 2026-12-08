@@ -441,7 +441,30 @@ def test_triangle_indices_drop_triangles_with_unknown_vertices(monkeypatch):
     assert utils._triangle_indices(points) == [[0, 1, 2]]
 
 
+def test_swap_rejects_a_warp_that_paints_nothing(tmp_path, monkeypatch):
+    # If every triangle is skipped (here: every affine transform
+    # fails), the warp returns an all-black canvas and the swap used
+    # to serve a photo with a blacked-out face as a success. It must
+    # fail loudly instead, and write no output file.
+    def _failing_affine(src, dst):
+        raise cv2.error("affine failed")
+
+    monkeypatch.setattr(cv2, "getAffineTransform", _failing_affine)
+    first = tmp_path / "first.png"
+    second = tmp_path / "second.png"
+    output = tmp_path / "swapped.png"
+    _write_textured_face_image(first)
+    _write_solid_image(second, (255, 0, 0))
+    _fake_models(monkeypatch)
+
+    with pytest.raises(ValueError, match="Could not warp"):
+        utils.face_swap(str(first), str(second), str(output))
+
+    assert not output.exists()
+
+
 def test_warp_face_skips_triangles_when_affine_transform_fails(monkeypatch):
+    # A degenerate source/destination triangle makes
     # A degenerate source/destination triangle makes
     # getAffineTransform raise cv2.error: that triangle must be
     # skipped and the rest of the warp must continue, not abort.

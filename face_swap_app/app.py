@@ -198,13 +198,21 @@ def same_upload(file1, file2):
     Swapping a face with itself is not a swap: uploading the same photo
     twice used to run the detector and render a masked copy of the first
     image as a "result". Both streams are rewound afterwards so the
-    later .save() calls still write the full files. Reads are bounded by
-    MAX_CONTENT_LENGTH. Returns False when either stream cannot be read
-    or rewound, so a read failure never blocks a legitimate upload.
+    later .save() calls still write the full files. Reads are chunked
+    (64 KB) so two 16 MB uploads never sit whole in memory at once —
+    the old version read both fully (~32 MB per request) before
+    comparing. Reads are bounded by MAX_CONTENT_LENGTH. Returns False
+    when either stream cannot be read or rewound, so a read failure
+    never blocks a legitimate upload.
     """
     try:
-        data1 = file1.read()
-        data2 = file2.read()
+        while True:
+            chunk1 = file1.read(65536)
+            chunk2 = file2.read(65536)
+            if chunk1 != chunk2:
+                return False
+            if not chunk1:
+                return True
     except Exception:
         return False
     finally:
@@ -213,7 +221,6 @@ def same_upload(file1, file2):
                 f.seek(0)
             except Exception:
                 pass
-    return data1 == data2
 
 
 @app.errorhandler(413)
