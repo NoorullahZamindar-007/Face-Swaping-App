@@ -521,6 +521,33 @@ def test_main_block_starts_server_with_validated_env(monkeypatch):
     assert captured == {"host": "0.0.0.0", "port": 5000, "debug": True}
 
 
+def test_root_shim_main_block_starts_server_with_validated_env(monkeypatch):
+    # `python app.py` from the repo root is the documented launch
+    # command, but its `__main__` block was the only untested code
+    # left in the root shim: an out-of-range PORT must fall back to
+    # 5000 and FLASK_DEBUG must reach app.run, so a typo in the
+    # deploy config cannot crash startup or leak the debugger.
+    import flask
+    import runpy
+
+    captured = {}
+
+    def fake_run(self, *args, **kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr(flask.Flask, "run", fake_run)
+    monkeypatch.setenv("PORT", "70000")
+    monkeypatch.setenv("FLASK_HOST", "0.0.0.0")
+    monkeypatch.setenv("FLASK_DEBUG", "1")
+
+    runpy.run_path(
+        str(Path(__file__).resolve().parents[1] / "app.py"),
+        run_name="__main__",
+    )
+
+    assert captured == {"host": "0.0.0.0", "port": 5000, "debug": True}
+
+
 def test_direct_helper_run_reports_skipped_fixture_tests():
     # Running tests/test_app_helpers.py directly used to print "all
     # face-swap helper tests pass" while silently skipping the

@@ -465,7 +465,6 @@ def test_swap_rejects_a_warp_that_paints_nothing(tmp_path, monkeypatch):
 
 def test_warp_face_skips_triangles_when_affine_transform_fails(monkeypatch):
     # A degenerate source/destination triangle makes
-    # A degenerate source/destination triangle makes
     # getAffineTransform raise cv2.error: that triangle must be
     # skipped and the rest of the warp must continue, not abort.
     def _failing_affine(src, dst):
