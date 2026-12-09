@@ -104,6 +104,7 @@ without Flask, OpenCV, or dlib installed (they are stubbed out);
 - Extract facial landmarks using the 68-point model
 - Build a face mask from the convex hull of the facial landmarks
 - Upload validation (image types only, size cap, safe filenames)
+- Security headers on every response (nosniff, no framing, CSP)
 - Concurrent-safe uploads: files are stored under unique names
 - Uploaded and result images older than 24 h are pruned on startup and on each request
 

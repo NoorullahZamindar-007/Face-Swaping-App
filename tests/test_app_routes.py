@@ -316,6 +316,34 @@ def test_health_returns_ok(client):
     assert response.get_json() == {"status": "ok"}
 
 
+def test_responses_carry_security_headers(client):
+    # The app publicly serves user-uploaded images from /static:
+    # nosniff stops a crafted upload being MIME-sniffed as HTML/JS,
+    # DENY stops the upload form being framed for clickjacking, and
+    # the CSP keeps any injected script from running (the pages use
+    # inline styles only, no inline scripts or external resources).
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Content-Security-Policy"] == (
+        "default-src 'self'; img-src 'self'; style-src 'unsafe-inline'"
+    )
+
+
+def test_error_page_carries_security_headers(client):
+    # after_request must run on error pages too, not just the form.
+    response = client.get("/no-such-page")
+
+    assert response.status_code == 404
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Content-Security-Policy"] == (
+        "default-src 'self'; img-src 'self'; style-src 'unsafe-inline'"
+    )
+
+
 def test_server_error_renders_error_page(client, monkeypatch):
     # An unhandled exception used to show Flask's bare 500 page
     # instead of the app's own error page with a way back to the form.

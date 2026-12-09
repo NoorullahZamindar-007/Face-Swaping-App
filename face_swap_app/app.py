@@ -264,6 +264,25 @@ def server_error(_error):
     ), 500
 
 
+@app.after_request
+def _add_security_headers(response):
+    """Hardening headers on every response, including error pages.
+
+    The app publicly serves user-uploaded images from /static: nosniff
+    stops a crafted upload being MIME-sniffed as HTML/JS, DENY stops
+    the upload form being framed for clickjacking, and the CSP keeps
+    any injected script from running — the pages use inline styles
+    only, no inline scripts and no external resources, so
+    'unsafe-inline' is needed for style-src alone.
+    """
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self'; style-src 'unsafe-inline'"
+    )
+    return response
+
+
 @app.route("/health", methods=["GET"])
 def health():
     """Liveness probe for PaaS/container hosts: always 200 while the
