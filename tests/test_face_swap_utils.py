@@ -174,6 +174,49 @@ def test_swap_recreates_a_deleted_result_folder(tmp_path, monkeypatch):
     assert cv2.imread(str(output)) is not None
 
 
+class _RecordingDetector:
+    """Returns one face per call and records the gray image shapes."""
+
+    def __init__(self):
+        self.shapes = []
+
+    def __call__(self, gray):
+        self.shapes.append(gray.shape)
+        return [object()]
+
+
+def test_swap_applies_exif_orientation_before_detection(tmp_path, monkeypatch):
+    # A portrait phone photo is stored landscape (240x200) with EXIF
+    # Orientation 6 (rotate 90° CW); cv2.imread ignores the tag, so the
+    # detector used to see a sideways face and report "No face
+    # detected". The swap must see the upright 200x240 image instead.
+    # The landmarks sit at (100, 100) with radius up to 55, so they
+    # stay inside both the transposed photo and the square second
+    # image — landmarks poking outside the frame make seamlessClone
+    # fail on its own ROI check, which is not what this test is about.
+    pytest.importorskip("PIL", reason="Pillow needed to write an EXIF test photo")
+    from PIL import Image
+
+    first = tmp_path / "first.jpg"
+    second = tmp_path / "second.png"
+    output = tmp_path / "swapped.png"
+    photo = Image.new("RGB", (240, 200), (200, 30, 30))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    photo.save(first, exif=exif)
+    _write_solid_image(second, (255, 0, 0))
+    detector = _RecordingDetector()
+    predictor = _FakePredictor(_face_points())
+    monkeypatch.setattr(utils, "_load_models", lambda: (detector, predictor))
+
+    utils.face_swap(str(first), str(second), str(output))
+
+    # First detector call is the EXIF photo: upright 200 wide x 240
+    # high, not the stored 240x200. Second call is the plain PNG.
+    assert detector.shapes == [(240, 200), (200, 200)]
+    assert cv2.imread(str(output)) is not None
+
+
 class _FakeRect:
     """Stand-in for a dlib rectangle, carrying only its area."""
 

@@ -161,6 +161,38 @@ def _largest_face(faces):
         return faces[0]
 
 
+def _read_image_oriented(path):
+    """Read *path* with cv2, honouring the EXIF orientation tag.
+
+    Phone photos taken in portrait carry Orientation 6/8 (rotate 90°)
+    in EXIF; cv2.imread ignores the tag, so the image arrived sideways
+    and the HOG detector — which expects upright faces — reported "No
+    face detected" for a perfectly good portrait photo. Pillow's
+    exif_transpose applies the tag; when Pillow is missing or the file
+    has no orientation to apply, the cv2 image is returned unchanged,
+    so the swap behaves exactly as before. Returns None (like imread)
+    when the file cannot be read at all.
+    """
+    img = cv2.imread(path)
+    if img is None:
+        return None
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        return img
+    try:
+        with Image.open(path) as pil:
+            oriented = ImageOps.exif_transpose(pil)
+            if oriented is pil:
+                return img
+            # np.array copies: asarray would view the temporary
+            # converted image's buffer, which is freed on return.
+            rgb = np.array(oriented.convert("RGB"))
+    except Exception:
+        return img
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+
 def face_swap(image1_path, image2_path, output_path):
     """Put the first image's face onto the second image and save it.
 
@@ -174,8 +206,11 @@ def face_swap(image1_path, image2_path, output_path):
     """
     detector, predictor = _load_models()
 
-    img1 = cv2.imread(image1_path)
-    img2 = cv2.imread(image2_path)
+    # Portrait phone photos carry their rotation in EXIF, which
+    # cv2.imread ignores: read oriented, or the detector sees a
+    # sideways face and reports "No face detected".
+    img1 = _read_image_oriented(image1_path)
+    img2 = _read_image_oriented(image2_path)
     if img1 is None:
         raise ValueError(f"Could not read image: {image1_path}")
     if img2 is None:
