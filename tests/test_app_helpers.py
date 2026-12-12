@@ -123,6 +123,18 @@ def test_prune_stale_files_negative_window_removes_nothing(tmp_path):
     assert stale.exists()
 
 
+def test_prune_stale_files_zero_window_removes_nothing(tmp_path):
+    fresh = tmp_path / "fresh.jpg"
+    fresh.write_bytes(b"x")
+
+    # A zero retention window (UPLOAD_RETENTION_SECONDS=0) is invalid
+    # config, like a negative one: every existing file is older than
+    # zero seconds, so the per-request prune deleted even a
+    # just-saved upload from a concurrent request, mid-swap.
+    assert app._prune_stale_files(str(tmp_path), 0) == 0
+    assert fresh.exists()
+
+
 def test_user_facing_error_strips_server_paths():
     message = app._user_facing_error(
         RuntimeError("Could not read image: /srv/app/static/uploads/abc_photo.jpg"),

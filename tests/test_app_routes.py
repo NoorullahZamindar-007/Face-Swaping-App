@@ -553,7 +553,7 @@ def test_direct_helper_run_reports_skipped_fixture_tests():
     # face-swap helper tests pass" while silently skipping the
     # fixture-based tests — a false green signal for the tests that
     # never ran. The direct runner must report how many it skipped
-    # (6 fixture-based tests at the time of writing).
+    # (7 fixture-based tests at the time of writing).
     repo_root = Path(__file__).resolve().parents[1]
 
     result = subprocess.run(
@@ -565,4 +565,4 @@ def test_direct_helper_run_reports_skipped_fixture_tests():
     )
 
     assert result.returncode == 0, result.stderr
-    assert "6 skipped" in result.stdout
+    assert "7 skipped" in result.stdout
