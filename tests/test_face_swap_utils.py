@@ -357,10 +357,54 @@ def test_load_models_reports_missing_landmark_file(monkeypatch):
     # instead of crashing later inside the detector.
     monkeypatch.setattr(utils, "_detector", None)
     monkeypatch.setattr(utils, "_predictor", None)
-    monkeypatch.setattr(os.path, "exists", lambda path: False)
+    monkeypatch.setattr(os.path, "isfile", lambda path: False)
 
     with pytest.raises(FileNotFoundError, match="shape_predictor_68_face_landmarks.dat"):
         utils._load_models()
+
+
+def test_load_models_reports_a_directory_named_like_the_model(tmp_path, monkeypatch):
+    # A directory named shape_predictor_68_face_landmarks.dat (an
+    # unzip that created a folder instead of the file) passed the old
+    # os.path.exists check and then failed inside dlib with a cryptic
+    # error quoting the server path. It must report "not found" with
+    # the download instructions instead.
+    monkeypatch.setattr(utils, "_detector", None)
+    monkeypatch.setattr(utils, "_predictor", None)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / utils.MODEL_FILENAME).mkdir()
+
+    with pytest.raises(FileNotFoundError, match="shape_predictor_68_face_landmarks.dat"):
+        utils._load_models()
+
+
+def test_load_models_reports_a_corrupt_landmark_file(tmp_path, monkeypatch):
+    # A truncated .dat from an interrupted download raises dlib's own
+    # RuntimeError quoting the absolute model path, which the app
+    # flashed to the visitor. The swap must report plainly that the
+    # model could not be loaded (with the re-download fix), leak no
+    # server path, and cache neither global, so replacing the file
+    # recovers without a restart.
+    dlib_stub = sys.modules["dlib"]
+
+    def _corrupt_predictor(path):
+        raise RuntimeError(f"Unable to open {path} for reading.")
+
+    monkeypatch.setattr(
+        dlib_stub, "get_frontal_face_detector", lambda: object(), raising=False
+    )
+    monkeypatch.setattr(dlib_stub, "shape_predictor", _corrupt_predictor, raising=False)
+    monkeypatch.setattr(utils, "_detector", None)
+    monkeypatch.setattr(utils, "_predictor", None)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / utils.MODEL_FILENAME).write_bytes(b"truncated")
+
+    with pytest.raises(RuntimeError, match="could not be loaded") as excinfo:
+        utils._load_models()
+
+    assert str(tmp_path) not in str(excinfo.value)
+    assert utils._detector is None
+    assert utils._predictor is None
 
 
 def test_swap_reports_a_failed_blend(tmp_path, monkeypatch):

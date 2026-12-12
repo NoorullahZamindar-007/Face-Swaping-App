@@ -34,15 +34,34 @@ def _load_models():
                     os.path.join(os.path.dirname(os.path.abspath(__file__)), MODEL_FILENAME),
                     os.path.abspath(MODEL_FILENAME),  # backward compatible: old CWD-relative path
                 ]
-                model_path = next((p for p in candidates if os.path.exists(p)), None)
+                # isfile, not exists: a directory (or other non-file)
+                # named like the model passed the exists check and
+                # then failed inside dlib with a cryptic error quoting
+                # the server path, which the app flashes to the visitor.
+                model_path = next((p for p in candidates if os.path.isfile(p)), None)
                 if model_path is None:
                     raise FileNotFoundError(
                         f"Required model file '{MODEL_FILENAME}' not found. Download it from "
                         "http://dlib.net/files/shape_predictor_68_face_landmarks.dat.bz2 "
                         "and place it next to face_swap_utils.py."
                     )
-                _detector = dlib.get_frontal_face_detector()
-                _predictor = dlib.shape_predictor(model_path)
+                try:
+                    detector = dlib.get_frontal_face_detector()
+                    predictor = dlib.shape_predictor(model_path)
+                except Exception as exc:
+                    # A truncated or corrupt .dat (an interrupted
+                    # download) raises dlib's own RuntimeError quoting
+                    # the absolute model path; report it plainly
+                    # instead, with the fix. Neither global is set, so
+                    # replacing the file recovers without a restart.
+                    raise RuntimeError(
+                        f"Required model file '{MODEL_FILENAME}' could not be loaded; "
+                        "it may be corrupt. Download it again from "
+                        "http://dlib.net/files/shape_predictor_68_face_landmarks.dat.bz2 "
+                        "and place it next to face_swap_utils.py."
+                    ) from exc
+                _detector = detector
+                _predictor = predictor
     return _detector, _predictor
 
 
